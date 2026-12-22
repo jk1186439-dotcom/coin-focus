@@ -1,0 +1,38 @@
+name: Refresh and deploy
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: coin-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test test.mjs
+      - name: Fetch recent headlines
+        run: |
+          curl -fsS --max-time 10 https://jk1186439-dotcom.github.io/coin-focus/news.json -o previous.json && node -e "const d=require('./previous.json'); if(d.BTC?.items)require('fs').copyFileSync('previous.json','public/news.json')" || true
+          node refresh.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: publish
+        uses: actions/deploy-pages@v4
