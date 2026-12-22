@@ -18,28 +18,43 @@ function stories(){
 }
 async function json(url){const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(7500)});if(!r.ok)throw Error();return r.json()}
 async function refresh(){try{news=await json('./news.json');stories()}catch{$('stamp').textContent='更新失败 · 保留上次结果'}}
+async function quote(symbol,chart){
+ const pair=symbol+'-USDT'
+ try{
+ const r=await json('https://www.okx.com/api/v5/market/'+(chart?'candles?instId='+pair+'&bar=1H&limit=25':'ticker?instId='+pair))
+ if(r.code!=='0'||!r.data?.length||(!chart&&r.data[0].instId!==pair))throw Error()
+ return {data:r.data,source:'OKX',unit:'USDT'}
+ }catch{
+ const base='https://api.exchange.coinbase.com/products/'+symbol+'-USD/'
+ if(chart){
+ const raw=await json(base+'candles?granularity=3600')
+ return {data:raw.slice(0,25).map(([t,...rest])=>[t*1000,...rest]),source:'Coinbase',unit:'USD'}
+ }
+ const [x,y]=await Promise.all([json(base+'ticker'),json(base+'stats')])
+ return {source:'Coinbase',unit:'USD',data:[{last:x.price,ts:Date.parse(x.time),open24h:y.open,high24h:y.high,low24h:y.low}]}
+ }
+}
 async function market(chart=false){
  const id=rev,pair=coin[0]+'-USDT'
  if(!chart&&loading)return
  if(!chart)loading=true
  try{
- const r=await json('https://www.okx.com/api/v5/market/'+(chart?'candles?bar=1H&limit=25&':'ticker?')+'instId='+pair)
+ const r=await quote(coin[0],chart)
  if(id!==rev)return
- if(r.code!=='0'||!r.data?.length)throw Error()
  if(chart){
  const rows=r.data.slice().reverse(),v=rows.map(x=>+x[4]),min=Math.min(...v),max=Math.max(...v)
  if(rows.length<2||!v.every(Number.isFinite))throw Error()
  const line='M'+v.map((p,i)=>[600*i/(v.length-1),max===min?80:150-140*(p-min)/(max-min)].join(',')).join(' L')
  $('line').setAttribute('d',line);$('fill').setAttribute('d',line+' L600 160 L0 160 Z')
- $('from').textContent=time(rows[0][0]);$('to').textContent=time(rows.at(-1)[0]);$('chartStatus').textContent='1 小时线 · 含当前时段'
+ $('from').textContent=time(rows[0][0]);$('to').textContent=time(rows.at(-1)[0]);$('chartStatus').textContent=r.source+' · '+r.unit+' · 1 小时线'
  }else{
- const x=r.data[0];if(x.instId!==pair||!(+x.last>0&&+x.open24h>0&&+x.ts>0))throw Error()
+ const x=r.data[0];if(!(+x.last>0&&+x.open24h>0&&+x.ts>0))throw Error()
  const pct=(x.last/x.open24h-1)*100
- $('price').textContent=fmt(x.last);$('high').textContent=fmt(x.high24h);$('low').textContent=fmt(x.low24h)
+ $('pair').textContent=coin[1]+' · '+coin[0]+'/'+r.unit; $('price').textContent=fmt(x.last);$('high').textContent=fmt(x.high24h);$('low').textContent=fmt(x.low24h)
  $('change').textContent=(pct>=0?'+':'')+pct.toFixed(2)+'%';$('change').style.color=pct>=0?'#00866b':'#cc3653'
- $('live').textContent=(Date.now()-x.ts>60000?'行情延迟 · ':'行情时间 · ')+new Date(+x.ts).toLocaleTimeString('zh-CN')
+ $('live').textContent=r.source+' · '+(Date.now()-x.ts>60000?'行情延迟 · ':'行情时间 · ')+new Date(+x.ts).toLocaleTimeString('zh-CN')
  }
- }catch{if(id===rev)$(chart?'chartStatus':'live').textContent='数据暂不可用 · 将重试'}
+ }catch{if(id===rev){$(chart?'chartStatus':'live').textContent='数据暂不可用 · 将重试';if(!chart)for(const k of ['price','change','high','low'])$(k).textContent='—'}}
  finally{if(id===rev&&!chart)loading=false}
 }
 function select(c){
